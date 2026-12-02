@@ -1,0 +1,172 @@
+import { FileText, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  createDocument,
+  deleteDocument,
+  type DocumentSummary,
+  listDocuments,
+} from "../api/documents.ts";
+
+interface DashboardPageProps {
+  onOpenDocument: (id: string) => void;
+}
+
+export function DashboardPage({ onOpenDocument }: DashboardPageProps) {
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadDocuments = async () => {
+    try {
+      setError(null);
+      const data = await listDocuments();
+      setDocuments(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load documents");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadDocuments();
+  }, []);
+
+  const handleCreate = async () => {
+    if (creating) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const created = await createDocument();
+      onOpenDocument(created.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create document");
+      setCreating(false);
+    }
+  };
+
+  const handleDelete = async (id: string, title: string) => {
+    setError(null);
+    try {
+      await deleteDocument(id);
+      setDocuments((prev) => prev.filter((doc) => doc.id !== id));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : `Failed to delete "${title}"`
+      );
+    }
+  };
+
+  const formatTimestamp = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
+              <FileText className="h-5 w-5" />
+            </div>
+            <span className="text-lg font-semibold tracking-tight">
+              CollabDocs
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleCreate()}
+            disabled={creating}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-60"
+          >
+            <Plus className="h-4 w-4" />
+            {creating ? "Creating..." : "New Document"}
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+        <div className="mb-6 flex items-center justify-between">
+          <h1 className="text-xl font-semibold text-slate-800">Documents</h1>
+          <span className="text-sm text-slate-500">
+            {documents.length} {documents.length === 1 ? "document" : "documents"}
+          </span>
+        </div>
+
+        {error && (
+          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+            Loading documents...
+          </div>
+        ) : documents.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
+            <FileText className="mx-auto mb-3 h-10 w-10 text-slate-300" />
+            <h2 className="text-base font-medium text-slate-800">
+              No documents yet
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Create your first collaborative document to get started.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleCreate()}
+              disabled={creating}
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              <Plus className="h-4 w-4" />
+              New Document
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+            <ul className="divide-y divide-slate-200">
+              {documents.map((doc) => (
+                <li
+                  key={doc.id}
+                  className="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenDocument(doc.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <FileText className="h-5 w-5 shrink-0 text-blue-600" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-900">
+                        {doc.title}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Updated {formatTimestamp(doc.updatedAt)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label={`Delete ${doc.title}`}
+                    title="Delete document"
+                    onClick={() => void handleDelete(doc.id, doc.title)}
+                    className="rounded-md p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

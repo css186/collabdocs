@@ -1,0 +1,93 @@
+import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
+import Fastify, { type FastifyInstance } from "fastify";
+import { createHocuspocusServer } from "./collab/hocuspocus.js";
+import { getCorsOrigins, getEnv } from "./config.js";
+import { getPool } from "./db/index.js";
+import { registerDocumentRoutes } from "./routes/documents.js";
+import { DocumentService, documentService } from "./services/documentService.js";
+import { AppError } from "./utils/errors.js";
+import { errorResponse } from "./utils/response.js";
+
+export interface BuildAppOptions {
+  docService?: DocumentService;
+  checkDb?: () => Promise<boolean>;
+  enableHocuspocus?: boolean;
+}
+
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const env = getEnv();
+  const docService = options.docService ?? documentService;
+  const checkDb =
+    options.checkDb ??
+    (async () => {
+      await getPool().query("SELECT 1");
+      return true;
+    });
+
+  const app = Fastify({
+    logger: env.NODE_ENV !== "test",
+  });
+
+  await app.register(cors, {
+    origin: getCorsOrigins(env),
+    credentials: true,
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-User-Id"],
+  });
+
+  await app.register(websocket);
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof AppError) {
+      return reply.status(error.statusCode).send(errorResponse(error.code, error.message));
+    }
+
+    const fastifyErr = error as { statusCode?: number; message?: string };
+    if (fastifyErr.statusCode && fastifyErr.statusCode >= 400 && fastifyErr.statusCode < 500) {
+      return reply
+        .status(fastifyErr.statusCode)
+        .send(errorResponse("BAD_REQUEST", fastifyErr.message ?? "Bad request"));
+    }
+
+    app.log.error(error);
+    return reply.status(500).send(errorResponse("INTERNAL_ERROR", "Internal server error"));
+  });
+
+  app.get("/api/health", async (_request, reply) => {
+    try {
+      await checkDb();
+      return {
+        status: "healthy",
+        database: "ok",
+        environment: env.NODE_ENV,
+      };
+    } catch {
+      return reply.status(503).send({
+        status: "unhealthy",
+        database: "error",
+        environment: env.NODE_ENV,
+      });
+    }
+  });
+
+  await registerDocumentRoutes(app, docService);
+
+  if (options.enableHocuspocus !== false) {
+    const hocuspocus = createHocuspocusServer(docService);
+
+    app.get("/ws", { websocket: true }, (socket, request) => {
+      hocuspocus.handleConnection(socket, request.raw);
+    });
+
+    app.get("/ws/*", { websocket: true }, (socket, request) => {
+      hocuspocus.handleConnection(socket, request.raw);
+    });
+
+    app.addHook("onClose", async () => {
+      await hocuspocus.destroy();
+    });
+  }
+
+  return app;
+}
