@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createHocuspocusServer } from "./collab/hocuspocus.js";
@@ -6,6 +7,7 @@ import { getCorsOrigins, getEnv } from "./config.js";
 import { getPool } from "./db/index.js";
 import { registerDocumentRoutes } from "./routes/documents.js";
 import { DocumentService, documentService } from "./services/documentService.js";
+import { MAX_UPLOAD_BYTES } from "./services/importerService.js";
 import { AppError } from "./utils/errors.js";
 import { errorResponse } from "./utils/response.js";
 
@@ -36,6 +38,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     allowedHeaders: ["Content-Type", "Authorization", "X-User-Id"],
   });
 
+  await app.register(multipart, {
+    limits: {
+      fileSize: MAX_UPLOAD_BYTES,
+      files: 1,
+    },
+  });
+
   await app.register(websocket);
 
   app.setErrorHandler((error, _request, reply) => {
@@ -43,7 +52,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return reply.status(error.statusCode).send(errorResponse(error.code, error.message));
     }
 
-    const fastifyErr = error as { statusCode?: number; message?: string };
+    const fastifyErr = error as { statusCode?: number; code?: string; message?: string };
+    if (fastifyErr.code === "FST_REQ_FILE_TOO_LARGE" || fastifyErr.statusCode === 413) {
+      return reply
+        .status(413)
+        .send(errorResponse("PAYLOAD_TOO_LARGE", "File exceeds the 2 MB size limit"));
+    }
+
     if (fastifyErr.statusCode && fastifyErr.statusCode >= 400 && fastifyErr.statusCode < 500) {
       return reply
         .status(fastifyErr.statusCode)

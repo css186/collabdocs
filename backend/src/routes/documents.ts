@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { DocumentService, documentService } from "../services/documentService.js";
-import { ValidationError } from "../utils/errors.js";
+import { parseUploadedFile } from "../services/importerService.js";
+import { BadRequestError, PayloadTooLargeError, ValidationError } from "../utils/errors.js";
 import { successResponse } from "../utils/response.js";
 
 const createBodySchema = z
@@ -31,6 +32,30 @@ export async function registerDocumentRoutes(
 
     const created = await service.createDocument(parsed.data?.title);
     return reply.status(201).send(successResponse(created, "Document created"));
+  });
+
+  app.post("/api/documents/upload", async (request, reply) => {
+    if (!request.isMultipart()) {
+      throw new BadRequestError("Request must be multipart/form-data");
+    }
+
+    const file = await request.file();
+    if (!file) {
+      throw new BadRequestError("No file provided");
+    }
+
+    const buffer = await file.toBuffer();
+    if (file.file.truncated) {
+      throw new PayloadTooLargeError("File exceeds the 2 MB size limit");
+    }
+
+    const imported = await parseUploadedFile({
+      filename: file.filename,
+      buffer,
+    });
+
+    const created = await service.createImportedDocument(imported);
+    return reply.status(201).send(successResponse(created, "File imported as document"));
   });
 
   app.get<{ Params: { id: string } }>("/api/documents/:id", async (request) => {

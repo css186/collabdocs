@@ -2,6 +2,7 @@ export type ErrorCode =
   | "NOT_FOUND"
   | "VALIDATION_ERROR"
   | "BAD_REQUEST"
+  | "PAYLOAD_TOO_LARGE"
   | "FORBIDDEN"
   | "UNAUTHORIZED"
   | "INTERNAL_ERROR";
@@ -27,6 +28,12 @@ export class NotFoundError extends AppError {
 export class BadRequestError extends AppError {
   constructor(message = "Bad request") {
     super(message, 400, "BAD_REQUEST");
+  }
+}
+
+export class PayloadTooLargeError extends AppError {
+  constructor(message = "File exceeds maximum allowed size") {
+    super(message, 413, "PAYLOAD_TOO_LARGE");
   }
 }
 

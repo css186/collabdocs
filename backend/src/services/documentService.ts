@@ -15,6 +15,12 @@ export interface DocumentDetail extends DocumentSummary {
   contentHtml: string;
 }
 
+export interface CreateImportedDocumentInput {
+  title: string;
+  contentHtml: string;
+  ydocState: Buffer;
+}
+
 const uuidSchema = z.string().uuid();
 
 export const createDocumentSchema = z.object({
@@ -75,6 +81,32 @@ export class DocumentService {
     const [created] = await db
       .insert(documents)
       .values({ title })
+      .returning({
+        id: documents.id,
+        title: documents.title,
+        contentHtml: documents.contentHtml,
+        createdAt: documents.createdAt,
+        updatedAt: documents.updatedAt,
+      });
+
+    return {
+      id: created.id,
+      title: created.title,
+      contentHtml: created.contentHtml,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+    };
+  }
+
+  async createImportedDocument(input: CreateImportedDocumentInput): Promise<DocumentDetail> {
+    const db = this.dbProvider();
+    const [created] = await db
+      .insert(documents)
+      .values({
+        title: input.title,
+        contentHtml: input.contentHtml,
+        ydocState: input.ydocState,
+      })
       .returning({
         id: documents.id,
         title: documents.title,

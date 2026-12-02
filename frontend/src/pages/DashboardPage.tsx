@@ -1,4 +1,4 @@
-import { FileText, Plus, Trash2 } from "lucide-react";
+import { FileText, FileUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   createDocument,
@@ -6,6 +6,7 @@ import {
   type DocumentSummary,
   listDocuments,
 } from "../api/documents.ts";
+import { UploadModal } from "../components/UploadModal.tsx";
 
 interface DashboardPageProps {
   onOpenDocument: (id: string) => void;
@@ -15,6 +16,7 @@ export function DashboardPage({ onOpenDocument }: DashboardPageProps) {
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadDocuments = async () => {
@@ -79,15 +81,26 @@ export function DashboardPage({ onOpenDocument }: DashboardPageProps) {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleCreate()}
-            disabled={creating}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-60"
-          >
-            <Plus className="h-4 w-4" />
-            {creating ? "Creating..." : "New Document"}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+            >
+              <FileUp className="h-4 w-4" />
+              Import File
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCreate()}
+              disabled={creating}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-60"
+            >
+              <Plus className="h-4 w-4" />
+              {creating ? "Creating..." : "New Document"}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -116,17 +129,27 @@ export function DashboardPage({ onOpenDocument }: DashboardPageProps) {
               No documents yet
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Create your first collaborative document to get started.
+              Create a blank document or import a .txt, .md, or .docx file (max 2 MB).
             </p>
-            <button
-              type="button"
-              onClick={() => void handleCreate()}
-              disabled={creating}
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              New Document
-            </button>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FileUp className="h-4 w-4" />
+                Import File
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreate()}
+                disabled={creating}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                New Document
+              </button>
+            </div>
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -167,6 +190,15 @@ export function DashboardPage({ onOpenDocument }: DashboardPageProps) {
           </div>
         )}
       </main>
+
+      <UploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onImported={(docId) => {
+          setUploadOpen(false);
+          onOpenDocument(docId);
+        }}
+      />
     </div>
   );
 }

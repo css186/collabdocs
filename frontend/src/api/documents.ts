@@ -28,7 +28,7 @@ export function getWsUrl(): string {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  if (init?.body && !headers.has("Content-Type")) {
+  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -58,6 +58,15 @@ export function createDocument(title?: string): Promise<DocumentDetail> {
   return request<DocumentDetail>("/api/documents", {
     method: "POST",
     body: JSON.stringify(title ? { title } : {}),
+  });
+}
+
+export function uploadDocument(file: File): Promise<DocumentDetail> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request<DocumentDetail>("/api/documents/upload", {
+    method: "POST",
+    body: formData,
   });
 }
 
