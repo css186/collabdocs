@@ -1,9 +1,12 @@
-import { FileText, FileUp, Plus, Share2, Trash2, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { FileText, FileUp, Loader2, Plus, RefreshCw, Share2, Trash2, Users } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
+  COLD_START_MAX_ATTEMPTS,
+  COLD_START_RETRY_DELAY_MS,
   createDocument,
   deleteDocument,
   type DocumentSummary,
+  isTransientStartupError,
   listDocuments,
   type UserProfile,
 } from "../api/documents.ts";
@@ -27,28 +30,56 @@ export function DashboardPage({
   const [ownedDocs, setOwnedDocs] = useState<DocumentSummary[]>([]);
   const [sharedDocs, setSharedDocs] = useState<DocumentSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [wakingUp, setWakingUp] = useState<{ attempt: number; maxAttempts: number } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [creating, setCreating] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadDocuments = useCallback(async () => {
-    setLoading(true);
-    try {
-      setError(null);
-      const data = await listDocuments(currentUser.id);
-      setOwnedDocs(data.owned);
-      setSharedDocs(data.shared);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load documents");
-    } finally {
-      setLoading(false);
-    }
-  }, [currentUser.id]);
-
   useEffect(() => {
-    void loadDocuments();
-  }, [loadDocuments]);
+    let cancelled = false;
+    let retryTimer: number | null = null;
+
+    setLoading(true);
+    setError(null);
+    setWakingUp(null);
+
+    const fetchAttempt = async (attempt: number) => {
+      try {
+        const data = await listDocuments(currentUser.id);
+        if (cancelled) return;
+        setOwnedDocs(data.owned);
+        setSharedDocs(data.shared);
+        setWakingUp(null);
+        setError(null);
+        setLoading(false);
+      } catch (err) {
+        if (cancelled) return;
+        if (isTransientStartupError(err) && attempt < COLD_START_MAX_ATTEMPTS) {
+          setWakingUp({ attempt, maxAttempts: COLD_START_MAX_ATTEMPTS });
+          setLoading(false);
+          retryTimer = window.setTimeout(() => {
+            void fetchAttempt(attempt + 1);
+          }, COLD_START_RETRY_DELAY_MS);
+          return;
+        }
+
+        setWakingUp(null);
+        setError(err instanceof Error ? err.message : "Failed to load documents");
+        setLoading(false);
+      }
+    };
+
+    void fetchAttempt(1);
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+    };
+  }, [currentUser.id, reloadNonce]);
 
   const handleCreate = async () => {
     if (creating) return;
@@ -80,6 +111,8 @@ export function DashboardPage({
       hour: "2-digit",
       minute: "2-digit",
     });
+
+  const isWaitingForBackend = loading || wakingUp !== null;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -124,9 +157,39 @@ export function DashboardPage({
       </header>
 
       <main className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-6">
+        {wakingUp && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            <div className="flex items-center gap-2.5">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-600" />
+              <div>
+                <p className="font-medium">Waking up backend server...</p>
+                <p className="text-xs text-blue-700">
+                  Free-tier hosting can take 30–50 seconds on first load. Retrying automatically (attempt {wakingUp.attempt}/{wakingUp.maxAttempts}).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 transition-colors hover:bg-blue-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry now
+            </button>
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </button>
           </div>
         )}
 
@@ -138,9 +201,9 @@ export function DashboardPage({
             </span>
           </div>
 
-          {loading ? (
+          {isWaitingForBackend ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-              Loading documents...
+              {wakingUp ? "Waiting for backend server to wake up..." : "Loading documents..."}
             </div>
           ) : ownedDocs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
@@ -231,9 +294,9 @@ export function DashboardPage({
             </span>
           </div>
 
-          {loading ? (
+          {isWaitingForBackend ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-              Loading shared documents...
+              {wakingUp ? "Waiting for backend server to wake up..." : "Loading shared documents..."}
             </div>
           ) : sharedDocs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">

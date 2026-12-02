@@ -4,14 +4,17 @@ import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { ArrowLeft, Check, Cloud, Loader2, Lock, Save, Share2 } from "lucide-react";
+import { ArrowLeft, Check, Cloud, Loader2, Lock, RefreshCw, Save, Share2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import {
   ApiError,
+  COLD_START_MAX_ATTEMPTS,
+  COLD_START_RETRY_DELAY_MS,
   type DocumentDetail,
   getDocument,
   getWsUrl,
+  isTransientStartupError,
   renameDocument,
   type UserProfile,
 } from "../api/documents.ts";
@@ -102,6 +105,8 @@ export function DocumentEditorPage({
   const [titleInput, setTitleInput] = useState("");
   const [savedTitle, setSavedTitle] = useState("");
   const [loading, setLoading] = useState(true);
+  const [wakingUp, setWakingUp] = useState<{ attempt: number; maxAttempts: number } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -118,33 +123,53 @@ export function DocumentEditorPage({
 
   useEffect(() => {
     let cancelled = false;
+    let retryTimer: number | null = null;
+
     setLoading(true);
     setDoc(null);
     setError(null);
     setAccessDenied(false);
     setShareOpen(false);
+    setWakingUp(null);
 
-    getDocument(docId, currentUser.id)
-      .then((loaded) => {
+    const fetchAttempt = async (attempt: number) => {
+      try {
+        const loaded = await getDocument(docId, currentUser.id);
         if (cancelled) return;
         setDoc(loaded);
         setTitleInput(loaded.title);
         setSavedTitle(loaded.title);
+        setWakingUp(null);
         setLoading(false);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
+        if (isTransientStartupError(err) && attempt < COLD_START_MAX_ATTEMPTS) {
+          setWakingUp({ attempt, maxAttempts: COLD_START_MAX_ATTEMPTS });
+          setLoading(false);
+          retryTimer = window.setTimeout(() => {
+            void fetchAttempt(attempt + 1);
+          }, COLD_START_RETRY_DELAY_MS);
+          return;
+        }
+
         if (err instanceof ApiError && err.status === 403) {
           setAccessDenied(true);
         }
+        setWakingUp(null);
         setError(err instanceof Error ? err.message : "Failed to load document");
         setLoading(false);
-      });
+      }
+    };
+
+    void fetchAttempt(1);
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
     };
-  }, [currentUser.id, docId]);
+  }, [currentUser.id, docId, reloadNonce]);
 
   useEffect(() => {
     if (!doc) return;
@@ -264,6 +289,59 @@ export function DocumentEditorPage({
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 text-sm text-slate-500">
         Loading document...
+      </div>
+    );
+  }
+
+  if (wakingUp) {
+    return (
+      <div className="min-h-screen bg-slate-100">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Documents
+            </button>
+            <UserSwitcher
+              users={users}
+              currentUser={currentUser}
+              onChangeUser={onSwitchUser}
+            />
+          </div>
+        </header>
+
+        <div className="flex min-h-[75vh] flex-col items-center justify-center px-4">
+          <div className="max-w-md rounded-xl border border-blue-200 bg-white p-6 text-center shadow-xs">
+            <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-blue-600" />
+            <h2 className="text-base font-semibold text-slate-900">
+              Waking up backend server...
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Free-tier hosting can take 30–50 seconds on first load. Retrying automatically (attempt {wakingUp.attempt}/{wakingUp.maxAttempts}).
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Retry now
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Documents
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }

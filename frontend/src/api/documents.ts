@@ -46,6 +46,16 @@ export class ApiError extends Error {
   }
 }
 
+export const COLD_START_RETRY_DELAY_MS = 4000;
+export const COLD_START_MAX_ATTEMPTS = 12;
+
+export function isTransientStartupError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  return err instanceof Error;
+}
+
 interface ApiEnvelope<T> {
   code: string;
   message: string | null;
