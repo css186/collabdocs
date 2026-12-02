@@ -1,0 +1,19 @@
+# Default files for Gemini
+skills/system/run-workflow/
+
+# Node / TypeScript
+node_modules/
+dist/
+backend/dist/
+frontend/dist/
+*.tsbuildinfo
+
+# Database & Drizzle
+*.db
+*.sqlite3
+
+# Environment & OS
+.env
+.env.*
+!.env.example
+.DS_Store
