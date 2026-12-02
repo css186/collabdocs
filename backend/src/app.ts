@@ -2,7 +2,7 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createHocuspocusServer } from "./collab/hocuspocus.js";
+import { createHocuspocusServer, disconnectUserFromDocument } from "./collab/hocuspocus.js";
 import { getCorsOrigins, getEnv } from "./config.js";
 import { getPool } from "./db/index.js";
 import { registerDocumentRoutes } from "./routes/documents.js";
@@ -86,11 +86,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   });
 
-  await registerDocumentRoutes(app, docService);
+  const hocuspocus =
+    options.enableHocuspocus !== false ? createHocuspocusServer(docService) : null;
 
-  if (options.enableHocuspocus !== false) {
-    const hocuspocus = createHocuspocusServer(docService);
+  await registerDocumentRoutes(app, docService, {
+    onShareRevoked: (docId, userId) => disconnectUserFromDocument(hocuspocus, docId, userId),
+  });
 
+  if (hocuspocus) {
     app.get("/ws", { websocket: true }, (socket, request) => {
       hocuspocus.handleConnection(socket, request.raw);
     });

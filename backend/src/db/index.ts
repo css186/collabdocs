@@ -5,6 +5,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { getEnv } from "../config.js";
 import * as schema from "./schema.js";
+import { seedDemoUsers } from "./seed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, "../../drizzle");
@@ -32,6 +33,7 @@ export type Database = ReturnType<typeof getDb>;
 export async function runMigrations(): Promise<void> {
   const db = getDb();
   await migrate(db, { migrationsFolder });
+  await seedDemoUsers(db);
 }
 
 export async function closeDb(): Promise<void> {

@@ -1,31 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import {
-  type CreateImportedDocumentInput,
-  type DocumentDetail,
-  DocumentService,
-} from "../src/services/documentService.js";
+import { DEFAULT_DEMO_USER_ID } from "../src/db/seed.js";
+import type { DocumentDetail } from "../src/services/documentService.js";
 import { MAX_UPLOAD_BYTES, parseUploadedFile } from "../src/services/importerService.js";
+import { InMemoryDocumentService } from "./inMemoryDocService.js";
 
-class UploadTestDocumentService extends DocumentService {
-  public readonly stored = new Map<string, CreateImportedDocumentInput & { id: string }>();
-
-  override async createImportedDocument(
-    input: CreateImportedDocumentInput
-  ): Promise<DocumentDetail> {
-    const id = randomUUID();
-    this.stored.set(id, { id, ...input });
-    const now = new Date().toISOString();
-    return {
-      id,
-      title: input.title,
-      contentHtml: input.contentHtml,
-      createdAt: now,
-      updatedAt: now,
-    };
-  }
-}
+const ALICE_HEADERS = { "x-user-id": DEFAULT_DEMO_USER_ID };
 
 function buildMultipartPayload(filename: string, content: Buffer, contentType = "text/plain") {
   const boundary = "----TestBoundary12345";
@@ -63,7 +43,7 @@ describe("File Importer & Upload API", () => {
   });
 
   it("uploads a valid .md file via POST /api/documents/upload", async () => {
-    const service = new UploadTestDocumentService();
+    const service = new InMemoryDocumentService();
     const app = await buildApp({
       docService: service,
       checkDb: async () => true,
@@ -80,6 +60,7 @@ describe("File Importer & Upload API", () => {
       method: "POST",
       url: "/api/documents/upload",
       headers: {
+        ...ALICE_HEADERS,
         "content-type": `multipart/form-data; boundary=${boundary}`,
       },
       payload: body,
@@ -88,14 +69,15 @@ describe("File Importer & Upload API", () => {
     expect(res.statusCode).toBe(201);
     const created = res.json().data as DocumentDetail;
     expect(created.title).toBe("roadmap");
+    expect(created.ownerId).toBe(DEFAULT_DEMO_USER_ID);
     expect(created.contentHtml).toContain("<h2>Q1 Goals</h2>");
-    expect(service.stored.get(created.id)?.ydocState.length).toBeGreaterThan(0);
+    expect(service.docs.get(created.id)?.ydocState?.length).toBeGreaterThan(0);
 
     await app.close();
   });
 
   it("rejects unsupported extensions, empty files, corrupted .docx, and oversized payloads", async () => {
-    const service = new UploadTestDocumentService();
+    const service = new InMemoryDocumentService();
     const app = await buildApp({
       docService: service,
       checkDb: async () => true,
@@ -107,7 +89,7 @@ describe("File Importer & Upload API", () => {
     const pdfRes = await app.inject({
       method: "POST",
       url: "/api/documents/upload",
-      headers: { "content-type": `multipart/form-data; boundary=${pdf.boundary}` },
+      headers: { ...ALICE_HEADERS, "content-type": `multipart/form-data; boundary=${pdf.boundary}` },
       payload: pdf.body,
     });
     expect(pdfRes.statusCode).toBe(400);
@@ -117,7 +99,7 @@ describe("File Importer & Upload API", () => {
     const emptyRes = await app.inject({
       method: "POST",
       url: "/api/documents/upload",
-      headers: { "content-type": `multipart/form-data; boundary=${empty.boundary}` },
+      headers: { ...ALICE_HEADERS, "content-type": `multipart/form-data; boundary=${empty.boundary}` },
       payload: empty.body,
     });
     expect(emptyRes.statusCode).toBe(400);
@@ -127,7 +109,7 @@ describe("File Importer & Upload API", () => {
     const badDocxRes = await app.inject({
       method: "POST",
       url: "/api/documents/upload",
-      headers: { "content-type": `multipart/form-data; boundary=${badDocx.boundary}` },
+      headers: { ...ALICE_HEADERS, "content-type": `multipart/form-data; boundary=${badDocx.boundary}` },
       payload: badDocx.body,
     });
     expect(badDocxRes.statusCode).toBe(400);
@@ -137,7 +119,7 @@ describe("File Importer & Upload API", () => {
     const bigRes = await app.inject({
       method: "POST",
       url: "/api/documents/upload",
-      headers: { "content-type": `multipart/form-data; boundary=${big.boundary}` },
+      headers: { ...ALICE_HEADERS, "content-type": `multipart/form-data; boundary=${big.boundary}` },
       payload: big.body,
     });
     expect(bigRes.statusCode).toBe(413);

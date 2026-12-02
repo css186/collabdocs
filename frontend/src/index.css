@@ -55,3 +55,28 @@
 .tiptap li p {
   margin-bottom: 0.15rem;
 }
+
+/* Collaborative cursor styling */
+.collaboration-cursor__caret {
+  border-left: 2px solid #0d0d0d;
+  border-right: 1px solid transparent;
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+  position: relative;
+  word-break: normal;
+}
+
+.collaboration-cursor__label {
+  border-radius: 4px 4px 4px 0;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 6px;
+  position: absolute;
+  top: -1.35em;
+  left: -1px;
+  user-select: none;
+  white-space: nowrap;
+}

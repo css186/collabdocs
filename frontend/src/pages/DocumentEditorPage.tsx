@@ -1,21 +1,29 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { ArrowLeft, Check, Cloud, Loader2, Save } from "lucide-react";
+import { ArrowLeft, Check, Cloud, Loader2, Lock, Save, Share2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import {
+  ApiError,
   type DocumentDetail,
   getDocument,
   getWsUrl,
   renameDocument,
+  type UserProfile,
 } from "../api/documents.ts";
 import { EditorToolbar } from "../components/EditorToolbar.tsx";
+import { ShareModal } from "../components/ShareModal.tsx";
+import { UserSwitcher } from "../components/UserSwitcher.tsx";
 
 interface DocumentEditorPageProps {
   docId: string;
+  users: UserProfile[];
+  currentUser: UserProfile;
+  onSwitchUser: (user: UserProfile) => void;
   onBack: () => void;
 }
 
@@ -24,12 +32,14 @@ type SyncStatus = "connecting" | "syncing" | "saved" | "disconnected";
 interface CollabCanvasProps {
   ydoc: Y.Doc;
   provider: HocuspocusProvider;
+  currentUser: UserProfile;
   onSaveShortcut: () => void;
 }
 
 function CollaborativeEditorCanvas({
   ydoc,
   provider,
+  currentUser,
   onSaveShortcut,
 }: CollabCanvasProps) {
   const editor = useEditor(
@@ -41,6 +51,13 @@ function CollaborativeEditorCanvas({
         Underline,
         Collaboration.configure({
           document: ydoc,
+        }),
+        CollaborationCursor.configure({
+          provider,
+          user: {
+            name: currentUser.name,
+            color: currentUser.color,
+          },
         }),
       ],
       editorProps: {
@@ -57,7 +74,7 @@ function CollaborativeEditorCanvas({
         },
       },
     },
-    [ydoc, provider]
+    [ydoc, provider, currentUser.name, currentUser.color]
   );
 
   return (
@@ -72,15 +89,23 @@ function CollaborativeEditorCanvas({
   );
 }
 
-export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
+export function DocumentEditorPage({
+  docId,
+  users,
+  currentUser,
+  onSwitchUser,
+  onBack,
+}: DocumentEditorPageProps) {
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [titleInput, setTitleInput] = useState("");
   const [savedTitle, setSavedTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
   const [saving, setSaving] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [collab, setCollab] = useState<{
     ydoc: Y.Doc;
@@ -92,9 +117,12 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setDoc(null);
     setError(null);
+    setAccessDenied(false);
+    setShareOpen(false);
 
-    getDocument(docId)
+    getDocument(docId, currentUser.id)
       .then((loaded) => {
         if (cancelled) return;
         setDoc(loaded);
@@ -104,6 +132,9 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
       })
       .catch((err) => {
         if (cancelled) return;
+        if (err instanceof ApiError && err.status === 403) {
+          setAccessDenied(true);
+        }
         setError(err instanceof Error ? err.message : "Failed to load document");
         setLoading(false);
       });
@@ -111,7 +142,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [docId]);
+  }, [currentUser.id, docId]);
 
   useEffect(() => {
     if (!doc) return;
@@ -120,6 +151,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
     const provider = new HocuspocusProvider({
       url: getWsUrl(),
       name: doc.id,
+      token: currentUser.id,
       document: ydoc,
       onStatus: ({ status }) => {
         if (status === "connecting") setSyncStatus("connecting");
@@ -129,6 +161,16 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
       onSynced: ({ state }) => {
         if (state) {
           setSyncStatus("saved");
+        }
+      },
+      onAuthenticationFailed: ({ reason }) => {
+        setAccessDenied(true);
+        setError(reason || "You do not have permission to access this document");
+      },
+      onClose: ({ event }) => {
+        if (event.code === 4403) {
+          setAccessDenied(true);
+          setError("Your access to this document was revoked.");
         }
       },
       onStateless: ({ payload }) => {
@@ -151,7 +193,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
       ydoc.destroy();
       setCollab(null);
     };
-  }, [doc]);
+  }, [currentUser.id, doc]);
 
   const commitTitle = useCallback(
     async (candidateTitle: string): Promise<boolean> => {
@@ -168,7 +210,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
       }
 
       try {
-        const updated = await renameDocument(docId, trimmed);
+        const updated = await renameDocument(docId, trimmed, currentUser.id);
         setSavedTitle(updated.title);
         setTitleInput(updated.title);
         return true;
@@ -179,7 +221,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
         return false;
       }
     },
-    [docId, savedTitle]
+    [currentUser.id, docId, savedTitle]
   );
 
   const handleSave = useCallback(async () => {
@@ -226,19 +268,45 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
 
   if (error || !doc) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-100 px-4">
-        <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-xs">
-          <p className="text-sm font-medium text-red-600">
-            {error ?? "Document not found"}
-          </p>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Documents
-          </button>
+      <div className="min-h-screen bg-slate-100">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Documents
+            </button>
+            <UserSwitcher
+              users={users}
+              currentUser={currentUser}
+              onChangeUser={onSwitchUser}
+            />
+          </div>
+        </header>
+
+        <div className="flex min-h-[75vh] flex-col items-center justify-center px-4">
+          <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+            {accessDenied && (
+              <Lock className="mx-auto mb-2.5 h-8 w-8 text-amber-500" />
+            )}
+            <h2 className="text-base font-semibold text-slate-900">
+              {accessDenied ? "Access Denied" : "Unable to Open Document"}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {error ?? "Document not found"}
+            </p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to Documents
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -259,35 +327,42 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
             </button>
 
             <div className="min-w-0 flex-1">
-              <input
-                type="text"
-                aria-label="Document title"
-                value={titleInput}
-                maxLength={255}
-                onChange={(e) => {
-                  setTitleInput(e.target.value);
-                  if (titleError) setTitleError(null);
-                }}
-                onBlur={() => void commitTitle(titleInput)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.currentTarget.blur();
-                  }
-                }}
-                className={`w-full max-w-md rounded-md border px-2.5 py-1 text-sm font-semibold focus:outline-none ${
-                  titleError
-                    ? "border-red-400 bg-red-50 text-red-900 focus:border-red-500"
-                    : "border-transparent bg-transparent text-slate-900 hover:border-slate-200 focus:border-blue-500 focus:bg-white"
-                }`}
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="Document title"
+                  value={titleInput}
+                  maxLength={255}
+                  onChange={(e) => {
+                    setTitleInput(e.target.value);
+                    if (titleError) setTitleError(null);
+                  }}
+                  onBlur={() => void commitTitle(titleInput)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className={`w-full max-w-xs rounded-md border px-2.5 py-1 text-sm font-semibold focus:outline-none sm:max-w-sm ${
+                    titleError
+                      ? "border-red-400 bg-red-50 text-red-900 focus:border-red-500"
+                      : "border-transparent bg-transparent text-slate-900 hover:border-slate-200 focus:border-blue-500 focus:bg-white"
+                  }`}
+                />
+                {doc.accessRole === "editor" && (
+                  <span className="hidden shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 md:inline-block">
+                    Shared by {doc.owner.name}
+                  </span>
+                )}
+              </div>
               {titleError && (
                 <p className="mt-0.5 text-xs text-red-600">{titleError}</p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+          <div className="flex items-center gap-2.5">
+            <div className="hidden items-center gap-1.5 text-xs text-slate-500 sm:flex">
               {syncStatus === "connecting" || syncStatus === "syncing" ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
@@ -308,6 +383,23 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
               )}
             </div>
 
+            <UserSwitcher
+              users={users}
+              currentUser={currentUser}
+              onChangeUser={onSwitchUser}
+            />
+
+            {doc.accessRole === "owner" && (
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+              >
+                <Share2 className="h-4 w-4" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => void handleSave()}
@@ -315,7 +407,7 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-60"
             >
               <Save className="h-4 w-4" />
-              {saving ? "Saving..." : "Save"}
+              <span className="hidden sm:inline">{saving ? "Saving..." : "Save"}</span>
             </button>
           </div>
         </div>
@@ -323,9 +415,10 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
 
       {collab ? (
         <CollaborativeEditorCanvas
-          key={doc.id}
+          key={`${doc.id}:${currentUser.id}`}
           ydoc={collab.ydoc}
           provider={collab.provider}
+          currentUser={currentUser}
           onSaveShortcut={() => void handleSave()}
         />
       ) : (
@@ -333,6 +426,15 @@ export function DocumentEditorPage({ docId, onBack }: DocumentEditorPageProps) {
           Connecting to collaboration session...
         </div>
       )}
+
+      <ShareModal
+        open={shareOpen}
+        docId={doc.id}
+        docTitle={savedTitle || doc.title}
+        currentUser={currentUser}
+        users={users}
+        onClose={() => setShareOpen(false)}
+      />
     </div>
   );
 }
