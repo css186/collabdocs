@@ -80,3 +80,16 @@
   user-select: none;
   white-space: nowrap;
 }
+
+/* Clean PDF / print layout */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  .no-print,
+  .collaboration-cursor__caret,
+  .collaboration-cursor__label {
+    display: none !important;
+  }
+}

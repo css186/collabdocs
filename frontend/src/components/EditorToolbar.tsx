@@ -1,13 +1,15 @@
 import { type Editor, useEditorState } from "@tiptap/react";
-import { Bold, Italic, List, ListOrdered, Underline } from "lucide-react";
+import { Bold, Download, Italic, List, ListOrdered, Printer, Underline } from "lucide-react";
+import { downloadMarkdown, exportPdf } from "../utils/exportDocument.ts";
 
 interface EditorToolbarProps {
   editor: Editor | null;
+  docTitle: string;
 }
 
 type HeadingLevel = "paragraph" | "h1" | "h2" | "h3";
 
-export function EditorToolbar({ editor }: EditorToolbarProps) {
+export function EditorToolbar({ editor, docTitle }: EditorToolbarProps) {
   const activeState = useEditorState({
     editor,
     selector: (ctx) => {
@@ -63,7 +65,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
     }`;
 
   return (
-    <div className="sticky top-14 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div className="no-print sticky top-14 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-1.5 px-4 py-2">
         <select
           aria-label="Text style"
@@ -130,6 +132,28 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
         >
           <ListOrdered className="h-4 w-4" />
         </button>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            title="Export as Markdown (.md)"
+            onClick={() => downloadMarkdown(editor, docTitle)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>.md</span>
+          </button>
+
+          <button
+            type="button"
+            title="Export / Print as PDF"
+            onClick={() => exportPdf(docTitle)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>PDF</span>
+          </button>
+        </div>
       </div>
     </div>
   );

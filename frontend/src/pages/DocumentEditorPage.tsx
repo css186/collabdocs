@@ -33,6 +33,7 @@ interface CollabCanvasProps {
   ydoc: Y.Doc;
   provider: HocuspocusProvider;
   currentUser: UserProfile;
+  docTitle: string;
   onSaveShortcut: () => void;
 }
 
@@ -40,6 +41,7 @@ function CollaborativeEditorCanvas({
   ydoc,
   provider,
   currentUser,
+  docTitle,
   onSaveShortcut,
 }: CollabCanvasProps) {
   const editor = useEditor(
@@ -79,9 +81,9 @@ function CollaborativeEditorCanvas({
 
   return (
     <>
-      <EditorToolbar editor={editor} />
-      <div className="mx-auto my-8 max-w-4xl px-4">
-        <div className="min-h-[72vh] rounded-xl border border-slate-200 bg-white px-8 py-10 shadow-xs sm:px-14">
+      <EditorToolbar editor={editor} docTitle={docTitle} />
+      <div className="mx-auto my-8 max-w-4xl px-4 print:my-0 print:max-w-none print:px-0">
+        <div className="min-h-[72vh] rounded-xl border border-slate-200 bg-white px-8 py-10 shadow-xs sm:px-14 print:min-h-0 print:rounded-none print:border-none print:px-0 print:py-0 print:shadow-none">
           <EditorContent editor={editor} />
         </div>
       </div>
@@ -313,8 +315,8 @@ export function DocumentEditorPage({
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-slate-100 text-slate-900 print:min-h-0 print:bg-white">
+      <header className="no-print sticky top-0 z-20 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -419,6 +421,7 @@ export function DocumentEditorPage({
           ydoc={collab.ydoc}
           provider={collab.provider}
           currentUser={currentUser}
+          docTitle={savedTitle || doc.title}
           onSaveShortcut={() => void handleSave()}
         />
       ) : (
