@@ -2,6 +2,10 @@
 
 A lightweight, real-time collaborative document editor. Built with **React**, **TypeScript**, **Tiptap**, **Yjs / Hocuspocus**, **Fastify**, **Drizzle ORM**, and **PostgreSQL**.
 
+- **Live App:** https://collabdocs-ashy.vercel.app
+- **Backend Health Check:** https://collabdocs-backend-vbk4.onrender.com/api/health
+- **Walkthrough Video:** https://www.loom.com/share/3b7f985a321e483f9ce364a15e5e341c
+
 ---
 
 ## Features
@@ -153,8 +157,10 @@ See `.env.example` for all configuration options:
 │   ├── ARCHITECTURE.md      # Architecture & tradeoff summary
 │   ├── AI_WORKFLOW.md       # AI-native engineering workflow note
 │   ├── domain-model.md      # Entity-relationship diagram & access invariants
-│   └── plans/               # Step-by-step design & execution plans (01–05)
-└── docker-compose.yml       # PostgreSQL + Backend + Nginx Frontend stack
+│   └── plans/               # Step-by-step design & execution plans (01–06)
+├── docker-compose.yml       # PostgreSQL + Backend + Nginx Frontend stack
+├── SUBMISSION.md            # Final deliverables & evaluation summary
+└── VIDEO_URL.txt            # Walkthrough video link
 ```
 
 ---
